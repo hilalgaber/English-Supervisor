@@ -2456,13 +2456,13 @@ function exportPDF(section) {
   const info = getSectionData(section);
   if (!info || !info.data.length) { alert('لا توجد بيانات للتصدير'); return; }
   const sectionNames = { teachers:'المعلمين', workloads:'الأنصبة', tasks:'التكليفات', evaluations:'التقييمات', visits:'الزيارات الصفية', schedules:'الجداول', students:'الطلاب', calendar:'التقويم' };
-  const container = document.getElementById(section === 'teachers' ? 'teacherTable' :
+  const container = document.getElementById(section === 'teachers' ? 'teachersTable' :
     section === 'workloads' ? 'workloadTable' :
-    section === 'tasks' ? 'taskTable' :
+    section === 'tasks' ? 'tasksTable' :
     section === 'evaluations' ? 'evalTable' :
-    section === 'visits' ? 'visitTable' :
-    section === 'students' ? 'studentTable' :
-    section === 'schedules' ? 'scheduleTable' : 'calendarTable');
+    section === 'visits' ? 'visitsTable' :
+    section === 'students' ? 'studentsTable' :
+    section === 'schedules' ? 'schedulesTable' : 'calendarTable');
   if (!container) { alert('لا يمكن العثور على الجدول'); return; }
   const wrapper = document.createElement('div');
   wrapper.style.cssText = 'direction:rtl;background:#1a1a2e;color:#e2e8f0;padding:20px;font-family:Cairo;font-size:12px;';
