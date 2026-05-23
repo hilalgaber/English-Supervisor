@@ -10,6 +10,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -1413,14 +1414,15 @@ select.form-control option { background: #1e1b4b; color: #e2e8f0; }
 
 <script>
 // ==================== DATA ====================
-let teachers = JSON.parse(localStorage.getItem('eng_sup_teachers')) || [];
-let workloads = JSON.parse(localStorage.getItem('eng_sup_workloads')) || [];
-let tasks = JSON.parse(localStorage.getItem('eng_sup_tasks')) || [];
-let evaluations = JSON.parse(localStorage.getItem('eng_sup_evals')) || [];
-let visits = JSON.parse(localStorage.getItem('eng_sup_visits')) || [];
-let students = JSON.parse(localStorage.getItem('eng_sup_students')) || [];
-let schedules = JSON.parse(localStorage.getItem('eng_sup_schedules')) || [];
-let calendar = JSON.parse(localStorage.getItem('eng_sup_calendar')) || [];
+function safeGet(key) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : []; } catch(e) { return []; } }
+let teachers = safeGet('eng_sup_teachers');
+let workloads = safeGet('eng_sup_workloads');
+let tasks = safeGet('eng_sup_tasks');
+let evaluations = safeGet('eng_sup_evals');
+let visits = safeGet('eng_sup_visits');
+let students = safeGet('eng_sup_students');
+let schedules = safeGet('eng_sup_schedules');
+let calendar = safeGet('eng_sup_calendar');
 
 let editId = null;
 let editSection = null;
@@ -1816,7 +1818,8 @@ function openVisitModal(data) {
 
 // Auto-compute average when any eval changes
 for (let i = 1; i <= 10; i++) {
-  document.getElementById('vEval' + i).addEventListener('input', computeVisitAvg);
+  const el = document.getElementById('vEval' + i);
+  if (el) el.addEventListener('input', computeVisitAvg);
 }
 
 function saveVisit() {
@@ -2452,74 +2455,95 @@ function exportCSV(section) {
 function exportPDF(section) {
   const info = getSectionData(section);
   if (!info || !info.data.length) { alert('لا توجد بيانات للتصدير'); return; }
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const sectionNames = { teachers:'المعلمين', workloads:'الأنصبة', tasks:'التكليفات', evaluations:'التقييمات', visits:'الزيارات الصفية', schedules:'الجداول', students:'الطلاب', calendar:'التقويم' };
-  doc.setFont('Cairo', 'normal');
-  doc.setFontSize(16);
-  doc.text(sectionNames[section] || section, 14, 20);
-  doc.setFontSize(10);
-  doc.text(`تاريخ التقرير: ${new Date().toLocaleDateString('ar-SA')}`, 14, 28);
-
-  const rows = info.data.map(row => info.fields.map(f => row[f] || ''));
-  doc.autoTable({
-    head: [info.headers],
-    body: rows,
-    startY: 34,
-    styles: { font: 'Cairo', fontSize: 8, textColor: [255,255,255], fillColor: [30,27,75] },
-    headStyles: { fillColor: [102,126,234], textColor: [255,255,255], fontStyle: 'bold' },
-    alternateRowStyles: { fillColor: [40,35,90] },
-    tableLineColor: [60,55,100],
-    tableLineWidth: 0.1
+  const container = document.getElementById(section === 'teachers' ? 'teacherTable' :
+    section === 'workloads' ? 'workloadTable' :
+    section === 'tasks' ? 'taskTable' :
+    section === 'evaluations' ? 'evalTable' :
+    section === 'visits' ? 'visitTable' :
+    section === 'students' ? 'studentTable' :
+    section === 'schedules' ? 'scheduleTable' : 'calendarTable');
+  if (!container) { alert('لا يمكن العثور على الجدول'); return; }
+  const wrapper = document.createElement('div');
+  wrapper.style.cssText = 'direction:rtl;background:#1a1a2e;color:#e2e8f0;padding:20px;font-family:Cairo;font-size:12px;';
+  wrapper.innerHTML = `<h2 style="text-align:center;color:#e2e8f0;margin-bottom:10px">${sectionNames[section] || section}</h2>
+    <p style="text-align:center;color:#94a3b8;margin-bottom:20px">تاريخ التقرير: ${new Date().toLocaleDateString('ar-SA')}</p>`;
+  const clone = container.cloneNode(true);
+  clone.style.cssText = 'width:100%;border-collapse:collapse;';
+  clone.querySelectorAll('th').forEach(th => th.style.cssText = 'background:#6366f1;color:#fff;padding:6px;border:1px #4a4a7a solid;text-align:center;');
+  clone.querySelectorAll('td').forEach(td => td.style.cssText = 'padding:4px 6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0;');
+  wrapper.appendChild(clone);
+  document.body.appendChild(wrapper);
+  html2canvas(wrapper, { scale: 2, useCORS: true, backgroundColor: '#1a1a2e' }).then(canvas => {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const imgData = canvas.toDataURL('image/png');
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
+    const imgW = canvas.width;
+    const imgH = canvas.height;
+    const ratio = Math.min(pw / imgW, ph / imgH);
+    doc.addImage(imgData, 'PNG', (pw - imgW * ratio) / 2, 10, imgW * ratio, imgH * ratio);
+    doc.save(`${section}_${new Date().toISOString().split('T')[0]}.pdf`);
+    document.body.removeChild(wrapper);
   });
-  doc.save(`${section}_${new Date().toISOString().split('T')[0]}.pdf`);
 }
 
 function exportReportsPDF() {
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  doc.setFontSize(18);
-  doc.text('تقرير إحصائيات نظام المشرف', 14, 20);
-  doc.setFontSize(10);
-  doc.text(`تاريخ التقرير: ${new Date().toLocaleDateString('ar-SA')}`, 14, 28);
-
-  const stats = [
-    ['المعلمين النشطين', document.getElementById('rptTeachers').textContent],
-    ['إجمالي الحصص', document.getElementById('rptHours').textContent],
-    ['التكليفات المكتملة', document.getElementById('rptTasksDone').textContent],
-    ['متوسط التقييم', document.getElementById('rptAvgEval').textContent],
-    ['إجمالي الزيارات', document.getElementById('rptVisits').textContent],
-    ['إجمالي الطلاب المسجلين', document.getElementById('rptStudents').textContent]
-  ];
-
-  doc.autoTable({
-    head: [['البيان', 'القيمة']],
-    body: stats,
-    startY: 34,
-    styles: { font: 'Cairo', fontSize: 10, textColor: [255,255,255], fillColor: [30,27,75] },
-    headStyles: { fillColor: [102,126,234], textColor: [255,255,255], fontStyle: 'bold' },
-    alternateRowStyles: { fillColor: [40,35,90] },
-    tableLineColor: [60,55,100],
-    tableLineWidth: 0.1
-  });
-
-  let y = doc.lastAutoTable.finalY + 15;
+  let html = `<h1 style="text-align:center;color:#e2e8f0;margin-bottom:5px">تقرير إحصائيات نظام المشرف</h1>
+    <p style="text-align:center;color:#94a3b8;margin-bottom:25px">تاريخ التقرير: ${new Date().toLocaleDateString('ar-SA')}</p>
+    <table style="width:100%;border-collapse:collapse;margin-bottom:30px">
+      <thead><tr><th style="background:#6366f1;color:#fff;padding:8px;border:1px #4a4a7a solid;text-align:center">البيان</th>
+      <th style="background:#6366f1;color:#fff;padding:8px;border:1px #4a4a7a solid;text-align:center">القيمة</th></tr></thead>
+      <tbody>
+        <tr><td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">المعلمين النشطين</td>
+        <td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${document.getElementById('rptTeachers').textContent}</td></tr>
+        <tr><td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">إجمالي الحصص</td>
+        <td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${document.getElementById('rptHours').textContent}</td></tr>
+        <tr><td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">التكليفات المكتملة</td>
+        <td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${document.getElementById('rptTasksDone').textContent}</td></tr>
+        <tr><td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">متوسط التقييم</td>
+        <td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${document.getElementById('rptAvgEval').textContent}</td></tr>
+        <tr><td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">إجمالي الزيارات</td>
+        <td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${document.getElementById('rptVisits').textContent}</td></tr>
+        <tr><td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">إجمالي الطلاب المسجلين</td>
+        <td style="padding:6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${document.getElementById('rptStudents').textContent}</td></tr>
+      </tbody>
+    </table>`;
   if (teachers.length) {
-    doc.setFontSize(14);
-    doc.text('قائمة المعلمين', 14, y);
-    y += 8;
-    const theaders = ['#', 'الاسم', 'المدرسة', 'الدرجة', 'الحالة'];
-    const trows = teachers.map((t, i) => [i+1, t.name, t.school||'', t.rank||'', t.status||'']);
-    doc.autoTable({
-      head: [theaders], body: trows, startY: y,
-      styles: { font: 'Cairo', fontSize: 8, textColor: [255,255,255], fillColor: [30,27,75] },
-      headStyles: { fillColor: [102,126,234], textColor: [255,255,255], fontStyle: 'bold' },
-      alternateRowStyles: { fillColor: [40,35,90] },
-      tableLineColor: [60,55,100], tableLineWidth: 0.1
+    html += `<h2 style="color:#e2e8f0;margin-bottom:10px">قائمة المعلمين</h2>
+      <table style="width:100%;border-collapse:collapse"><thead><tr>
+        <th style="background:#6366f1;color:#fff;padding:6px;border:1px #4a4a7a solid;text-align:center">#</th>
+        <th style="background:#6366f1;color:#fff;padding:6px;border:1px #4a4a7a solid;text-align:center">الاسم</th>
+        <th style="background:#6366f1;color:#fff;padding:6px;border:1px #4a4a7a solid;text-align:center">المدرسة</th>
+        <th style="background:#6366f1;color:#fff;padding:6px;border:1px #4a4a7a solid;text-align:center">الدرجة</th>
+        <th style="background:#6366f1;color:#fff;padding:6px;border:1px #4a4a7a solid;text-align:center">الحالة</th>
+      </tr></thead><tbody>`;
+    teachers.forEach((t, i) => {
+      html += `<tr><td style="padding:4px 6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${i+1}</td>
+        <td style="padding:4px 6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${t.name}</td>
+        <td style="padding:4px 6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${t.school||''}</td>
+        <td style="padding:4px 6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${t.rank||''}</td>
+        <td style="padding:4px 6px;border:1px #4a4a7a solid;text-align:center;color:#e2e8f0">${t.status||''}</td></tr>`;
     });
+    html += '</tbody></table>';
   }
-
-  doc.save(`report_${new Date().toISOString().split('T')[0]}.pdf`);
+  const wrapper = document.createElement('div');
+  wrapper.style.cssText = 'direction:rtl;background:#1a1a2e;color:#e2e8f0;padding:30px;font-family:Cairo;';
+  wrapper.innerHTML = html;
+  document.body.appendChild(wrapper);
+  html2canvas(wrapper, { scale: 2, useCORS: true, backgroundColor: '#1a1a2e' }).then(canvas => {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const imgData = canvas.toDataURL('image/png');
+    const pw = doc.internal.pageSize.getWidth();
+    const imgW = canvas.width;
+    const imgH = canvas.height;
+    const ratio = Math.min(pw / imgW, doc.internal.pageSize.getHeight() / imgH);
+    doc.addImage(imgData, 'PNG', (pw - imgW * ratio) / 2, 10, imgW * ratio, imgH * ratio);
+    doc.save(`report_${new Date().toISOString().split('T')[0]}.pdf`);
+    document.body.removeChild(wrapper);
+  });
 }
 
 // ==================== POPULATE SELECTS ====================
